@@ -1,0 +1,200 @@
+import os
+os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'  # 只显示错误，不显示警告
+
+import tensorflow as tf
+import numpy as np
+from tensorflow.keras.applications.resnet50 import ResNet50, preprocess_input, decode_predictions
+from tensorflow.keras.preprocessing import image
+import matplotlib.pyplot as plt
+plt.rcParams['font.sans-serif'] = ['SimHei', 'Microsoft YaHei', 'Arial Unicode MS']
+plt.rcParams['axes.unicode_minus'] = False  # 解决负号显示问题
+
+import warnings
+warnings.filterwarnings('ignore')  # 忽略警告
+
+# ================== 加载预训练模型 ==================
+print("正在加载ResNet-50模型...")
+model = ResNet50(weights='imagenet')
+print("模型加载完成！")
+
+# ================== 图片预测函数 ==================
+def predict_goldfish_probability(img_path):
+    """
+    预测图片中出现金鱼的概率
+    """
+    try:
+        # 加载并预处理图片
+        img = image.load_img(img_path, target_size=(224, 224))
+        img_array = image.img_to_array(img)
+        img_array = np.expand_dims(img_array, axis=0)
+        img_array = preprocess_input(img_array)
+        
+        # 预测
+        predictions = model.predict(img_array, verbose=0)
+        
+        # 解码预测结果（top 5）
+        decoded = decode_predictions(predictions, top=5)[0]
+        
+        # 获取金鱼的概率（goldfish在ImageNet中索引为1）
+        goldfish_prob = 0.0
+        for pred in decoded:
+            if pred[1] == 'goldfish':
+                goldfish_prob = pred[2]
+                break
+        
+        # 如果没有在top5中找到，从全部预测中查找
+        if goldfish_prob == 0.0:
+            # 获取所有类别概率
+            all_probs = predictions[0]
+            # ImageNet中goldfish的索引是1
+            goldfish_prob = all_probs[1]
+        
+        return {
+            'goldfish_probability': float(goldfish_prob),
+            'top_predictions': decoded,
+            'is_goldfish': goldfish_prob > 0.5,  # 阈值设为50%
+            'success': True
+        }
+    
+    except Exception as e:
+        print(f"预测失败: {e}")
+        return {
+            'goldfish_probability': 0.0,
+            'top_predictions': [],
+            'is_goldfish': False,
+            'success': False
+        }
+
+# ================== 显示结果 ==================
+def show_result(img_path, result):
+    """
+    显示预测结果
+    """
+    if not result['success']:
+        print("无法显示结果，预测失败")
+        return
+    
+    try:
+        img = image.load_img(img_path)
+        plt.figure(figsize=(12, 6))
+        
+        # 左图：原始图片
+        plt.subplot(1, 2, 1)
+        plt.imshow(img)
+        plt.title("Uploaded Image", fontsize=14)
+        plt.axis('off')
+        
+        # 右图：预测结果
+        plt.subplot(1, 2, 2)
+        plt.axis('off')
+        
+        # 构建结果文本
+        result_text = f"""
+    ===== Prediction Result =====
+    
+    Goldfish Probability: {result['goldfish_probability']*100:.2f}%
+    
+    Is Goldfish: {'YES ✅' if result['is_goldfish'] else 'NO ❌'}
+    
+    Top 5 Predictions:
+        """
+        
+        for i, pred in enumerate(result['top_predictions']):
+            result_text += f"\n    {i+1}. {pred[1]}: {pred[2]*100:.2f}%"
+        
+        plt.text(0.1, 0.5, result_text, fontsize=11, 
+                 verticalalignment='center', fontfamily='monospace',
+                 bbox=dict(boxstyle='round', facecolor='lightblue', alpha=0.8))
+        
+        plt.tight_layout()
+        plt.show()
+    
+    except Exception as e:
+        print(f"显示结果时出错: {e}")
+
+# ================== 主程序 ==================
+if __name__ == "__main__":
+    print("="*60)
+    print("金鱼识别系统 (基于ResNet-50)")
+    print("="*60)
+    
+    # 提供几种输入方式
+    print("\n请输入图片路径或使用示例:")
+    print("  1. 输入本地图片路径 (例如: ./goldfish.jpg)")
+    print("  2. 输入 'example' 使用示例图片")
+    print("  3. 输入 'quit' 退出程序")
+    print("-"*60)
+    
+    while True:
+        user_input = input("\n请输入: ").strip()
+        
+        if user_input.lower() == 'quit':
+            print("退出程序...")
+            break
+        
+        if user_input.lower() == 'example':
+            # 创建一个简单的示例图片（红金鱼风格）
+            print("生成示例图片...")
+            example_img_path = 'example_goldfish.png'
+            
+            # 创建一个简单的彩色图片作为示例
+            import matplotlib.pyplot as plt
+            fig, ax = plt.subplots(figsize=(4, 4))
+            
+            # 绘制一个简化的金鱼形状
+            # 身体（橙色椭圆）
+            from matplotlib.patches import Ellipse, Circle
+            body = Ellipse((0.5, 0.5), 0.5, 0.35, angle=0, color='orange')
+            ax.add_patch(body)
+            
+            # 眼睛
+            eye = Circle((0.6, 0.55), 0.05, color='black')
+            ax.add_patch(eye)
+            
+            # 尾巴
+            tail_x = [0.25, 0.15, 0.2, 0.25]
+            tail_y = [0.5, 0.4, 0.6, 0.5]
+            ax.fill(tail_x, tail_y, color='darkorange')
+            
+            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1)
+            ax.axis('off')
+            plt.savefig(example_img_path, dpi=100, bbox_inches='tight')
+            plt.close()
+            
+            img_path = example_img_path
+            print(f"示例图片已创建: {img_path}")
+            
+        else:
+            img_path = user_input
+        
+        # 检查文件是否存在
+        if not os.path.exists(img_path):
+            print(f"错误：文件 '{img_path}' 不存在！")
+            print("请检查路径是否正确，或输入 'example' 使用示例图片。")
+            continue
+        
+        # 预测
+        print("\n正在进行预测...")
+        result = predict_goldfish_probability(img_path)
+        
+        if result['success']:
+            # 显示结果
+            show_result(img_path, result)
+            
+            # 在控制台打印结果
+            print("\n" + "="*50)
+            print("预测结果:")
+            print(f"  金鱼概率: {result['goldfish_probability']*100:.2f}%")
+            print(f"  是否为金鱼: {'是 ✅' if result['is_goldfish'] else '否 ❌'}")
+            print("\n  Top 5 预测:")
+            for i, pred in enumerate(result['top_predictions']):
+                print(f"    {i+1}. {pred[1]}: {pred[2]*100:.2f}%")
+            print("="*50)
+        else:
+            print("预测失败，请检查图片格式是否正确。")
+        
+        # 询问是否继续
+        print("\n按回车继续，或输入 'quit' 退出...")
+        if input().strip().lower() == 'quit':
+            break
